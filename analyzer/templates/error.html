@@ -1,0 +1,5 @@
+{{define "page"}}{{template "head" .}}
+<h1>{{.Data.Status}}</h1>
+<p>{{.Data.Message}}</p>
+<p><a href="{{.Base}}/">Back to the latest review</a></p>
+{{template "foot" .}}{{end}}

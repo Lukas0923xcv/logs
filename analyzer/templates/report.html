@@ -1,0 +1,4 @@
+{{define "page"}}{{template "head" .}}
+<p class="crumbs"><a href="{{.Base}}/history">History</a> / {{.Data.Report.Day}}</p>
+{{template "report" .Data.Report}}
+{{template "foot" .}}{{end}}

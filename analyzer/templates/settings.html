@@ -1,0 +1,36 @@
+{{define "page"}}{{template "head" .}}{{$d := .Data}}{{$s := $d.S}}
+<h1>Settings</h1>
+{{if $d.Error}}<p class="alert">{{$d.Error}}</p>{{end}}
+{{if $d.Saved}}<p class="saved">Saved. The next run uses these settings.</p>{{end}}
+<form method="post" action="{{.Base}}/settings" class="settings">
+  <section class="card">
+    <h2>Model and reasoning</h2>
+    <label>Model
+      <select name="model">
+        {{range $d.Models}}<option value="{{.ID}}"{{if eq .ID $s.Model}} selected{{end}}>{{.Name}} ({{.Price.In}} / {{.Price.Out}} USD per million input / output tokens{{if .Note}}, {{.Note}}{{end}})</option>{{end}}
+      </select>
+    </label>
+    <label>Reasoning effort
+      <select name="effort">
+        {{range $d.Efforts}}<option value="{{.ID}}"{{if eq .ID $s.Effort}} selected{{end}}>{{.ID}}{{if .Note}} ({{.Note}}){{end}}</option>{{end}}
+      </select>
+    </label>
+    <p class="muted small">Higher effort means Claude thinks longer and checks more before it decides whether a problem was resolved. It costs more tokens per run.</p>
+  </section>
+  <section class="card">
+    <h2>Schedule</h2>
+    <label class="check"><input type="checkbox" name="schedule_enabled"{{if $s.ScheduleEnabled}} checked{{end}}> Review the newest collected day every evening</label>
+    <label>At <input type="time" name="schedule_time" value="{{$s.ScheduleTime}}" required> <span class="muted small">server time ({{$d.TZ}})</span></label>
+    <p class="muted small">The collector writes a day at 02:30 the night after, so the evening run reviews yesterday. A day that already has a complete report is not reviewed again by the schedule.</p>
+  </section>
+  <section class="card">
+    <h2>Limits and privacy</h2>
+    <label>Maximum cost per run <input type="number" name="max_cost_usd" value="{{printf "%.2f" $s.MaxCostUSD}}" min="0.05" max="100" step="0.05"> USD</label>
+    <label>Maximum requests per run <input type="number" name="max_turns" value="{{$s.MaxTurns}}" min="3" max="300"></label>
+    <label>Digest size <input type="number" name="digest_kb" value="{{$s.DigestKB}}" min="20" max="2000"> KB <span class="muted small">(the first message: error and warning patterns of the day; 200 KB are about 50,000 tokens)</span></label>
+    <label class="check"><input type="checkbox" name="redact"{{if $s.Redact}} checked{{end}}> Mask passwords, tokens, keys and similar values before log lines are sent</label>
+    <p class="muted small">The cost is estimated from the token counts and list prices. When the limit is reached, Claude is asked to submit what it has; the report is then marked incomplete. Log lines Claude reads are sent to Anthropic's API.</p>
+  </section>
+  <p><button type="submit" class="primary">Save</button></p>
+</form>
+{{template "foot" .}}{{end}}

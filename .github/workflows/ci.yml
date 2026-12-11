@@ -25,7 +25,24 @@ jobs:
         run: |
           go vet ./...
           go test -race ./...
-      - name: Build both architectures
+
+  analyzer:
+    name: Log review (Go)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: analyzer/go.mod
+          cache-dependency-path: analyzer/go.sum
+      - name: Format
+        run: test -z "$(gofmt -l analyzer)"
+      - name: Vet and test
+        working-directory: analyzer
+        run: |
+          go vet ./...
+          go test -race ./...
+      - name: Build both architectures (both programs)
         run: scripts/build-release.sh ci
 
   collector:

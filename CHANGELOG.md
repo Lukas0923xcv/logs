@@ -5,6 +5,39 @@ All notable changes are listed here. Versions follow
 variables are listed under "Configuration" for each version, so you can
 compare your files in `/etc/logs/` after an upgrade.
 
+## [0.3.0] - 2026-12-11
+
+### Added
+
+- **Claude log review** (`logs-analyze`): a new service with its own web UI on
+  `127.0.0.1:8485`. Every evening (default 20:00) Claude reviews the newest
+  collected day and reports the problems that were not resolved by the end of
+  the day, with severity, hosts, evidence lines and a suggestion; problems
+  that recovered are listed briefly. Issues that stay open carry an "open
+  since" date across days. "Start review" runs it on demand for any raw day.
+- Claude starts from a digest of all error and warning lines grouped into
+  patterns and checks the outcome with three read-only tools (`list_sources`,
+  `grep`, `read_lines`).
+- Settings in the web UI: model (Claude Fable 5.2, Opus 5.5, Sonnet 5.5,
+  Haiku 5.5), reasoning effort (`low` to `max`), schedule time, cost limit per
+  run, request limit, digest size, secret masking.
+- Server-side refusal fallback on the models that support it; prompt caching
+  for the conversation; streamed requests.
+- Installer: downloads, verifies and installs `logs-analyze`, creates the user
+  `logs-analyze`, `/etc/logs/analyze.env` and `/etc/logs/analyze.secrets.env`
+  (0600 root), installs and starts `logs-analyze.service`. New option
+  `--no-analyze`. `--uninstall --purge` also removes the user and
+  `/var/lib/logs-analyze`.
+- Release files: `logs-analyze-linux-amd64` and `logs-analyze-linux-arm64`.
+
+### Configuration
+
+New file `/etc/logs/analyze.env` (see `analyze.example.env`):
+`LOGS_DATA_DIR`, `LOGS_ANALYZE_LISTEN`, `LOGS_ANALYZE_BASE_PATH`,
+`LOGS_ANALYZE_WEBUI_URL`, `LOGS_ANALYZE_TITLE`, `LOGS_ANALYZE_BASIC_AUTH_FILE`,
+`LOGS_ANALYZE_TRUSTED_ORIGINS`. New file `/etc/logs/analyze.secrets.env`:
+`ANTHROPIC_API_KEY`. Without a key the service starts and runs no reviews.
+
 ## [0.2.1] - 2026-11-13
 
 ### Fixed

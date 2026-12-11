@@ -1,0 +1,80 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+{{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">{{end}}
+<title>{{.Title}} · {{.Site}}</title>
+<link rel="stylesheet" href="{{.Base}}/static/style.css">
+<link rel="icon" href="{{.Base}}/static/favicon.svg">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="{{.Base}}/">{{.Site}}</a>
+  <nav>
+    <a href="{{.Base}}/"{{if eq .Nav "index"}} aria-current="page"{{end}}>Latest</a>
+    <a href="{{.Base}}/history"{{if eq .Nav "history"}} aria-current="page"{{end}}>History</a>
+    <a href="{{.Base}}/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Settings</a>
+  </nav>
+</header>
+<main>
+{{end}}
+
+{{define "foot"}}
+</main>
+<footer>logs-analyze {{.Version}}. Reports are written by Claude and can be wrong; check the evidence lines.</footer>
+</body>
+</html>
+{{end}}
+
+{{define "issues"}}
+{{$day := .Day}}
+{{if .Issues}}
+{{range .Issues}}
+<article class="issue sev-{{.Severity}}">
+  <div class="issue-head">
+    <span class="badge {{sevClass .Severity}}">{{.Severity}}</span>
+    {{if eq .Status "unclear"}}<span class="badge">unclear</span>{{end}}
+    <h3>{{.Title}}</h3>
+  </div>
+  <p class="muted small">
+    {{if .Hosts}}{{join .Hosts ", "}} · {{end}}{{if .Occurrences}}{{.Occurrences}}x{{end}}{{if .FirstSeen}} · first {{.FirstSeen}}{{end}}{{if .LastSeen}} · last {{.LastSeen}}{{end}}
+    {{if and .OpenSince (ne .OpenSince $day)}} · <strong>open since {{.OpenSince}}</strong>{{else}} · new{{end}}
+  </p>
+  <p>{{.Explanation}}</p>
+  {{if .Suggestion}}<p><span class="muted">Suggestion:</span> {{.Suggestion}}</p>{{end}}
+  {{if .Evidence}}
+  <pre class="log">{{range .Evidence}}{{$f := filterURL $day .Host .Source .Text}}{{if $f}}<a class="off" href="{{$f}}">{{.Host}}/{{.Source}}:{{.Line}}</a>{{else}}<span class="off">{{.Host}}/{{.Source}}:{{.Line}}</span>{{end}} {{.Text}}
+{{end}}</pre>
+  {{end}}
+</article>
+{{end}}
+{{else}}
+<p class="good-note">No open issues for this day.</p>
+{{end}}
+{{end}}
+
+{{define "report"}}
+<section class="card">
+  <div class="card-head">
+    <h2>Review of {{.Day}}</h2>
+    <span class="badge {{statusClass .Status}}">{{.Status}}</span>
+  </div>
+  <p>{{.Summary}}</p>
+  <p class="muted small">{{modelName .Model}}, effort {{.Effort}}{{if .ServedBy}} (partly answered by {{join .ServedBy ", "}}){{end}} · {{.Trigger}} run at {{when .GeneratedAt}} · {{.Requests}} requests, {{.ToolCalls}} tool calls, {{dur .Duration}} · {{num .Usage.Input}} input + {{num .Usage.CacheRead}} cached + {{num .Usage.CacheWrite}} cache-write tokens, {{num .Usage.Output}} output tokens · about {{usd .Usage.CostUSD}}</p>
+  {{range .Notes}}<p class="alert small">{{.}}</p>{{end}}
+</section>
+<section>
+  <h2>Open issues ({{len .Issues}})</h2>
+  {{template "issues" .}}
+</section>
+{{if .Resolved}}
+<section class="card">
+  <h2>Checked and resolved</h2>
+  <ul class="resolved">
+  {{range .Resolved}}<li><strong>{{.Title}}</strong>{{if .Hosts}} <span class="muted">({{join .Hosts ", "}})</span>{{end}}: {{.Explanation}}</li>{{end}}
+  </ul>
+</section>
+{{end}}
+{{end}}

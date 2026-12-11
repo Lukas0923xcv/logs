@@ -47,6 +47,12 @@ webui_by_hand() {
     inc pkill -x logs-webui 2>/dev/null || true
     docker exec -d "$name" runuser -u logs-web -- sh -c 'set -a; . /etc/logs/webui.env; exec /usr/local/bin/logs-webui'
 }
+analyze_by_hand() {
+    [ -n "$nosd" ] || return 0
+    inc pkill -x logs-analyze 2>/dev/null || true
+    inc install -d -o logs-analyze -g logs-analyze -m 0750 /var/lib/logs-analyze
+    docker exec -d "$name" runuser -u logs-analyze -- sh -c 'set -a; . /etc/logs/analyze.env; LOGS_ANALYZE_STATE_DIR=/var/lib/logs-analyze exec /usr/local/bin/logs-analyze'
+}
 unit_run() { # unit_run <unit>: start a oneshot unit, or its command by hand
     if [ -z "$nosd" ]; then inc systemctl start "$1.service"; return; fi
     inc runuser -u logs-collector -- sh -c "cd /usr/local/share/logs/ansible && HOME=/var/lib/logs-collector $(sed -n 's/^ExecStart=//p' "$repo/systemd/$1.service")"
@@ -80,6 +86,17 @@ inc curl -fs http://127.0.0.1:8484/healthz | grep -q '"status":"ok"' || fail "he
 inc curl -fs http://127.0.0.1:8484/ | grep -q "read-only" || fail "dashboard not served"
 [ "$(inc stat -c %a /etc/logs/webui.env)" = 640 ] || fail "webui.env mode"
 inc sh -c 'getent passwd logs-web | grep -q nologin' || fail "logs-web can log in"
+if [ -z "$nosd" ]; then
+    [ "$(inc systemctl is-active logs-analyze)" = active ] || { inc journalctl -u logs-analyze --no-pager -n 20; fail "logs-analyze is not active"; }
+    [ "$(inc systemctl show logs-analyze -p User --value)" = logs-analyze ] || fail "logs-analyze does not run as logs-analyze"
+fi
+analyze_by_hand
+for _ in $(seq 20); do inc curl -fs http://127.0.0.1:8485/healthz >/dev/null 2>&1 && break; sleep 0.5; done
+inc curl -fs http://127.0.0.1:8485/healthz | grep -q '"api_key":false' || fail "logs-analyze healthz not ok"
+inc curl -fs http://127.0.0.1:8485/ | grep -q "No API key is configured" || fail "review UI does not say the key is missing"
+[ "$(inc stat -c '%a %U:%G' /etc/logs/analyze.secrets.env)" = "600 root:root" ] || fail "analyze.secrets.env is not mode 600, owner root"
+[ "$(inc stat -c '%a %G' /etc/logs/analyze.env)" = "640 logs-analyze" ] || fail "analyze.env mode or group"
+grep -q "put your Anthropic API key into /etc/logs/analyze.secrets.env" /tmp/install1.log || fail "summary does not mention the API key"
 ok "fresh install: service active, install.conf created (600 root), logs-install installed, no mounts without a share"
 
 # --- 1b. the real download path (URL building, SHA256SUMS) against a local server
@@ -247,6 +264,8 @@ ok "upgrade run applies install.conf (summary shows share, users, owner and moun
 # --- 5. uninstall keeps configuration; purge removes it ----------------------
 run_installer --uninstall > /tmp/uninstall.log 2>&1 || fail "uninstall failed"
 ! inc test -e /usr/local/bin/logs-webui || fail "binary still there"
+! inc test -e /usr/local/bin/logs-analyze || fail "logs-analyze binary still there"
+! inc test -e /etc/systemd/system/logs-analyze.service || fail "logs-analyze unit still there"
 ! inc test -e /etc/systemd/system/logs-webui.service || fail "unit still there"
 inc test -f /etc/logs/webui.env || fail "uninstall removed the configuration"
 inc test -f /etc/logs/install.conf || fail "uninstall removed install.conf"
@@ -259,6 +278,7 @@ run_installer --uninstall --purge > /tmp/purge.log 2>&1 || fail "purge failed"
 ! inc test -e /etc/logs || fail "purge left /etc/logs"
 ! inc grep -q 'logs-archive' /etc/fstab || fail "purge left fstab entries"
 ! inc id logs-web >/dev/null 2>&1 || fail "purge left the user"
+! inc id logs-analyze >/dev/null 2>&1 || fail "purge left the logs-analyze user"
 inc test -d /mnt/logs-rw/manifests || fail "purge must never delete logs"
 ok "purge: configuration, credentials, fstab entries and users removed; logs untouched"
 echo "INSTALLER TEST PASSED on $image"

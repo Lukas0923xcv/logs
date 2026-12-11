@@ -1,0 +1,22 @@
+{{define "page"}}{{template "head" .}}{{$base := .Base}}
+<section class="card">
+  <h2>Reports</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Day</th><th>Status</th><th class="n">Open issues</th><th class="n">Critical</th><th class="n">High</th><th>Model</th><th>Effort</th><th class="n">Cost</th><th>Written</th></tr></thead>
+    <tbody>
+    {{range .Data.Reports}}<tr><td><a href="{{$base}}/report/{{.Day}}">{{.Day}}</a></td><td><span class="badge {{statusClass .Status}}">{{.Status}}</span></td><td class="n">{{.Issues}}</td><td class="n">{{.Crit}}</td><td class="n">{{.High}}</td><td>{{modelName .Model}}</td><td>{{.Effort}}</td><td class="n">{{usd .Cost}}</td><td>{{when .Generated}}</td></tr>
+    {{else}}<tr><td colspan="9" class="muted">No reports yet.</td></tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
+<section class="card">
+  <h2>Runs</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Started</th><th>Day</th><th>Trigger</th><th>Model</th><th>Status</th><th class="n">Cost</th><th>Message</th></tr></thead>
+    <tbody>
+    {{range .Data.Runs}}<tr><td>{{when .Started}}</td><td>{{.Day}}</td><td>{{.Trigger}}</td><td>{{if .Model}}{{modelName .Model}}, {{.Effort}}{{end}}</td><td><span class="badge {{statusClass .Status}}">{{.Status}}</span></td><td class="n">{{if .CostUSD}}{{usd .CostUSD}}{{end}}</td><td class="wrap">{{.Message}}</td></tr>
+    {{else}}<tr><td colspan="7" class="muted">No runs yet.</td></tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
+{{template "foot" .}}{{end}}

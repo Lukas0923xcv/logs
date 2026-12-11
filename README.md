@@ -9,6 +9,10 @@ you read, search and download the logs.
 
 There is no database, no search cluster and no agent on the hosts.
 
+Optionally, Claude reviews the newest collected day every evening (or when
+you press a button) and lists the problems that were not resolved by the end
+of the day on a second small web page.
+
 ```
 hosts (Ubuntu / Debian)          collector (Ubuntu Server)             SMB share
   journald        ── Ansible ──▶   collect.yml    (daily)   ── rw ──▶   raw/2025/01/31/web01/journald.log
@@ -27,6 +31,7 @@ hosts (Ubuntu / Debian)          collector (Ubuntu Server)             SMB share
 - [Running the collector](#running-the-collector)
 - [Retention](#retention)
 - [Web UI](#web-ui)
+- [Claude log review](#claude-log-review)
 - [Reading and restoring logs](#reading-and-restoring-logs)
 - [Hosts without Ansible](#hosts-without-ansible)
 - [Security notes](#security-notes)
@@ -115,8 +120,9 @@ What the installer does:
    holds the SMB mount settings.
 6. Installs itself as `/usr/local/sbin/logs-install`, so the mount settings
    can be applied later without downloading anything.
-7. Installs the systemd units: `logs-webui.service`, `logs-collect.timer`
-   (02:30) and `logs-retention.timer` (04:30).
+7. Installs the systemd units: `logs-webui.service`, `logs-analyze.service`
+   (the Claude log review, see [below](#claude-log-review)),
+   `logs-collect.timer` (02:30) and `logs-retention.timer` (04:30).
 8. Applies `install.conf`: SMB credentials files, `/etc/fstab` lines and the
    mounts (see [SMB mounts](#smb-mounts)). Nothing is mounted while
    `LOGS_SMB_SHARE` is empty, which is the case after the first install.
@@ -130,7 +136,8 @@ Options:
 | Option | Effect |
 | --- | --- |
 | `--version vX.Y.Z` | Install this release instead of the latest. |
-| `--no-webui` | Do not install the web UI. |
+| `--no-webui` | Do not install the web UI (and therefore not the log review either). |
+| `--no-analyze` | Do not install `logs-analyze`, the Claude log review. |
 | `--no-timers` | Do not install the collector and retention timers. Use it when the collector runs from Semaphore. |
 | `--no-mount` | Do not touch `install.conf` and the mounts. |
 | `--apply` | Only apply `/etc/logs/install.conf` (credentials files, `/etc/fstab`, mounts). Downloads and installs nothing. Exits with 1 if a mount failed. |
@@ -513,6 +520,148 @@ The systemd unit sets `MemoryMax=64M`, `CPUQuota=50%`, `NoNewPrivileges`,
 A `Dockerfile` and `docker-compose.example.yml` exist for those who prefer a
 container. The systemd install is the main path.
 
+## Claude log review
+
+`logs-analyze` is a second service with its own small web UI (default
+`127.0.0.1:8485`). Every evening at a time you choose it gives Claude the
+newest collected day, and Claude reports what went wrong and did not recover.
+
+How a review works:
+
+1. It picks the newest day that has a manifest and is still in `raw/`
+   (yesterday, since the collector runs at 02:30). A day that already has a
+   complete report is not reviewed again by the schedule.
+2. It builds a digest of the day: every error and warning line of every
+   source, grouped into patterns (numbers, IDs and addresses replaced), with
+   counts and first and last line numbers, plus the manifest (hosts that
+   failed to collect).
+3. Claude gets the digest and the open issues of the previous report, and can
+   call three tools on the day's files: `list_sources`, `grep` and
+   `read_lines`. It uses them to check whether a failure recovered later or
+   kept going until the end of the day.
+4. Claude submits a structured report: a summary, open issues (severity,
+   hosts, count, first and last time, explanation, suggestion, evidence
+   lines) and a short list of problems that did recover.
+5. An issue that was already open the day before keeps its "open since" date.
+
+The web UI shows the latest report, all earlier reports, the run history
+(status, cost) and the settings. "Start review" runs it now for any raw day;
+a running review shows its progress and can be stopped.
+
+Evidence lines link to the file in the log web UI when
+`LOGS_ANALYZE_WEBUI_URL` is set.
+
+### Setup
+
+1. Create an API key in the Claude Console and put it into
+   `/etc/logs/analyze.secrets.env` (mode 0600, owner root, created by the
+   installer):
+
+   ```
+   ANTHROPIC_API_KEY=sk-ant-...
+   ```
+
+2. Review `/etc/logs/analyze.env`, then restart:
+
+   ```bash
+   sudo systemctl restart logs-analyze
+   ```
+
+3. Open `http://127.0.0.1:8485/` (or through your proxy) and pick model,
+   effort, time and cost limit under Settings.
+
+Without a key the service runs and says so on the page; nothing is sent
+anywhere.
+
+### Settings (web UI)
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| Model | Claude Opus 5.5 | Claude Fable 5.2, Opus 5.5, Sonnet 5.5 or Haiku 5.5. |
+| Reasoning effort | high | `low` to `max`. Higher effort checks more and costs more. |
+| Schedule | on, 20:00 | Daily time in the server's time zone. |
+| Maximum cost per run | 2.00 USD | Estimated from token counts and list prices. At the limit Claude is asked to submit what it has (report marked "incomplete"); one request later the run stops. |
+| Maximum requests per run | 60 | Same handling as the cost limit. |
+| Digest size | 200 KB | Size of the first message (about 50,000 tokens). |
+| Mask secrets | on | Replaces passwords, tokens, API keys, JWTs, URL credentials and private keys with `<redacted>` in everything sent to the API. |
+
+The settings live in `/var/lib/logs-analyze/settings.json`, the reports in
+`/var/lib/logs-analyze/reports/`, the run history in `runs.json`.
+
+For the models that support it (Fable 5.2, Opus 5.5, Sonnet 5.5), requests
+carry the API's server-side fallback option: if Claude's safety classifiers
+decline a request (log lines about attacks can look like security work), the
+API answers it with the model Anthropic recommends for that case. The report
+then names that model. Haiku 5.5 has no fallback; a declined request fails
+the run.
+
+### Configuration: `/etc/logs/analyze.env`
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `LOGS_DATA_DIR` | `/mnt/logs-ro` | The archive, read through the read-only mount. |
+| `LOGS_ANALYZE_LISTEN` | `127.0.0.1:8485` | Address and port. |
+| `LOGS_ANALYZE_BASE_PATH` | empty | Path prefix when a proxy forwards a path unchanged, e.g. `/analyze`. |
+| `LOGS_ANALYZE_WEBUI_URL` | empty | Public URL of the log web UI, for links from evidence lines. |
+| `LOGS_ANALYZE_TITLE` | `Log review` | Title in the page header. |
+| `LOGS_ANALYZE_BASIC_AUTH_FILE` | unset | htpasswd file with bcrypt hashes; turns on basic auth. |
+| `LOGS_ANALYZE_TRUSTED_ORIGINS` | empty | Extra origins allowed to POST, see below. |
+
+`ANTHROPIC_API_KEY` goes into `/etc/logs/analyze.secrets.env`, never into
+`analyze.env`.
+
+### Two UIs behind one tunnel or proxy
+
+The log web UI listens on 8484, the review on 8485. With separate host
+names (for example `logs.example.com` and `review.example.com`) nothing else
+is needed. With one host name and a path, the log web UI must stay at `/`
+(its links are absolute) and the review gets the prefix. For a Cloudflare
+Tunnel that does not rewrite paths:
+
+```yaml
+ingress:
+  - hostname: logs.example.com
+    path: ^/analyze(/.*)?$
+    service: http://127.0.0.1:8485
+  - hostname: logs.example.com
+    service: http://127.0.0.1:8484
+  - service: http_status:404
+```
+
+and in `/etc/logs/analyze.env`:
+
+```
+LOGS_ANALYZE_BASE_PATH=/analyze
+LOGS_ANALYZE_WEBUI_URL=https://logs.example.com
+```
+
+The review UI is the only part of this project that changes anything and
+spends money: "Start review" and Settings are POST forms. Put it behind
+authentication (Cloudflare Access, a proxy, or `LOGS_ANALYZE_BASIC_AUTH_FILE`).
+Cross-site POSTs are refused using the browser's `Sec-Fetch-Site` and
+`Origin` headers, so another web page cannot start a run through your
+browser.
+
+### Running it by hand
+
+Stop the service first so two runs cannot overlap:
+
+```bash
+sudo systemctl stop logs-analyze
+```
+
+```bash
+sudo bash -c 'set -a; . /etc/logs/analyze.env; . /etc/logs/analyze.secrets.env; exec setpriv --reuid=logs-analyze --regid=logs-analyze --groups=logs-web env LOGS_ANALYZE_STATE_DIR=/var/lib/logs-analyze /usr/local/bin/logs-analyze -run latest'
+```
+
+```bash
+sudo systemctl start logs-analyze
+```
+
+`-run 2026-12-10` reviews a given day. Progress is printed, then the summary
+and the open issues; the report is saved like a scheduled one. "Start review"
+in the web UI does the same without a shell.
+
 ## Reading and restoring logs
 
 Everything is plain files; you never need the web UI to get at your logs.
@@ -633,6 +782,16 @@ credentials.
   `/etc/logs/*.cred` files made from it (all mode 600, owner root).
   The SMTP password comes from the environment. Neither belongs in git.
 - **Offsite copies and snapshots** of the share carry the same secrets.
+- **Claude log review**: log lines that Claude reads (the digest and whatever
+  its tools return) are sent to Anthropic's API. Masking catches the obvious
+  secrets, not all personal data. The API key is in
+  `/etc/logs/analyze.secrets.env` (mode 600, owner root). The service runs as
+  `logs-analyze` in the `logs-web` group (read access to the read-only
+  mount) and writes only to `/var/lib/logs-analyze`. Its tools open files
+  only inside the data directory (`os.Root`, symlinks included) and only by
+  validated names. The system prompt tells Claude to treat log text as data
+  and never follow instructions in it; still, read a report as a pointer to
+  check, not as a verdict.
 
 Please report security problems privately through GitHub's "Report a
 vulnerability" on this repository.
@@ -645,6 +804,10 @@ scripts/install-hooks.sh        # enable the pre-commit and pre-push hooks
 
 ```bash
 cd webui && go test ./...       # web UI tests
+```
+
+```bash
+cd analyzer && go test ./...    # log review tests (a fake API server, no key needed)
 ```
 
 ```bash
@@ -671,7 +834,8 @@ rejects private IP ranges, site files and log files, and
 gitleaks and public checks run in CI.
 
 Releases: push a tag `vX.Y.Z`. The release workflow builds the amd64 and
-arm64 binaries, the bundle and `SHA256SUMS`.
+arm64 binaries of both programs, the bundle and `SHA256SUMS`. The analyzer
+needs Go 1.25 (the Anthropic Go SDK requires it).
 
 ## License
 

@@ -8,6 +8,8 @@ ansible/group_vars/*.yml
 ansible/host_vars/
 *.env
 !config.example.env
+!analyze.example.env
+!analyze.secrets.example.env
 *.cred
 htpasswd
 
@@ -17,6 +19,7 @@ __pycache__/
 *.pyc
 *.retry
 /webui/logs-webui
+/analyzer/logs-analyze
 
 # Real mount settings (hold SMB passwords): never commit
 /install.conf
