@@ -1,0 +1,31 @@
+{{define "page"}}{{template "head" .}}{{$d := .Data}}{{$base := .Base}}
+{{if not $d.APIKeySet}}<p class="alert">No API key is configured, so no review can run. Put <code>ANTHROPIC_API_KEY=...</code> into <code>/etc/logs/analyze.secrets.env</code>, then run <code>sudo systemctl restart logs-analyze</code>.</p>{{end}}
+{{if $d.Notice}}<p class="alert">{{$d.Notice}}</p>{{end}}
+
+<section class="card">
+  {{if $d.Running}}
+  <div class="card-head">
+    <h2>Reviewing {{$d.Current.Day}}</h2>
+    <form method="post" action="{{$base}}/cancel"><button type="submit">Stop</button></form>
+  </div>
+  <p class="muted">{{modelName $d.Current.Model}}, effort {{$d.Current.Effort}}, started {{when $d.Current.Started}} ({{$d.Current.Trigger}}). {{$d.Current.Progress.Requests}} requests, {{$d.Current.Progress.ToolCalls}} tool calls, about {{usd $d.Current.Progress.CostUSD}} so far.</p>
+  <p class="small"><span class="muted">Now:</span> <code>{{$d.Current.Progress.Last}}</code></p>
+  <p class="muted small">This page reloads every 5 seconds.</p>
+  {{else}}
+  <div class="card-head"><h2>Run a review now</h2></div>
+  <form method="post" action="{{$base}}/run" class="row">
+    <label>Day
+      <select name="day">
+        {{range $d.Days}}<option value="{{.}}">{{.}}</option>{{else}}<option value="">no collected day</option>{{end}}
+      </select>
+    </label>
+    <button type="submit" class="primary"{{if not $d.APIKeySet}} disabled{{end}}>Start review</button>
+  </form>
+  <p class="muted small">Uses {{modelName $d.Settings.Model}} at effort {{$d.Settings.Effort}}, at most {{usd $d.Settings.MaxCostUSD}} per run (<a href="{{$base}}/settings">change</a>).
+  {{if $d.Settings.ScheduleEnabled}}Scheduled daily at {{$d.Settings.ScheduleTime}} for the newest collected day.{{else}}The evening schedule is off.{{end}}</p>
+  {{with $d.LastRun}}<p class="small">Last run: {{when .Started}}, {{if .Day}}{{.Day}}, {{end}}<span class="badge {{statusClass .Status}}">{{.Status}}</span> {{.Message}}{{if .CostUSD}}, {{usd .CostUSD}}{{end}}</p>{{end}}
+  {{end}}
+</section>
+
+{{with $d.Report}}{{template "report" .}}{{else}}<p class="muted">No review yet.</p>{{end}}
+{{template "foot" .}}{{end}}

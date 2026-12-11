@@ -31,13 +31,17 @@ jobs:
           ref: refs/tags/${{ github.event.release.tag_name || github.ref_name }}
       - uses: actions/setup-go@v5
         with:
-          go-version-file: webui/go.mod
-          cache-dependency-path: webui/go.sum
+          # The newer of the two modules; it builds both.
+          go-version-file: analyzer/go.mod
+          cache-dependency-path: |
+            webui/go.sum
+            analyzer/go.sum
       - name: The changelog must describe this version
         run: grep -q "^## \[${TAG#v}\]" CHANGELOG.md
       - name: Test
-        working-directory: webui
-        run: go test ./...
+        run: |
+          (cd webui && go test ./...)
+          (cd analyzer && go test ./...)
       - name: Build binaries (amd64, arm64), bundle and SHA256SUMS
         run: scripts/build-release.sh "$TAG"
       - name: Release notes from the changelog

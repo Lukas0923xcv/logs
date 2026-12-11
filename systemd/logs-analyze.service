@@ -1,0 +1,59 @@
+[Unit]
+Description=Log archive: Claude review of the collected logs (web UI and evening schedule)
+Documentation=https://github.com/Lukas0923xcv/logs
+After=network-online.target remote-fs.target
+Wants=network-online.target
+
+[Service]
+User=logs-analyze
+Group=logs-analyze
+# Read access to the read-only mount, which belongs to the logs-web group.
+SupplementaryGroups=logs-web
+EnvironmentFile=/etc/logs/analyze.env
+# ANTHROPIC_API_KEY (mode 0600, owner root; systemd reads it before
+# dropping privileges).
+EnvironmentFile=-/etc/logs/analyze.secrets.env
+# Settings, reports and run history: /var/lib/logs-analyze
+StateDirectory=logs-analyze
+StateDirectoryMode=0750
+Environment=GOMEMLIMIT=200MiB
+ExecStart=/usr/local/bin/logs-analyze
+Restart=on-failure
+RestartSec=5
+
+# Resource limits
+MemoryMax=256M
+MemorySwapMax=0
+CPUQuota=50%
+TasksMax=64
+Nice=10
+
+# Hardening: it reads the archive, writes only its state directory and
+# talks HTTPS to the Anthropic API.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

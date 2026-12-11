@@ -20,21 +20,25 @@ set -euo pipefail
 
 REPO="Lukas0923xcv/logs"
 BIN=/usr/local/bin/logs-webui
+ANALYZE_BIN=/usr/local/bin/logs-analyze
 SBIN_LINK=/usr/local/sbin/logs-install
 SHARE_DIR=/usr/local/share/logs
 ETC_DIR=/etc/logs
 CONF=$ETC_DIR/install.conf
 UNIT_DIR=/etc/systemd/system
 WEB_USER=logs-web
+ANALYZE_USER=logs-analyze
+ANALYZE_STATE=/var/lib/logs-analyze
 COLLECT_USER=logs-collector
 COLLECT_HOME=/var/lib/logs-collector
 FSTAB_TAG="# logs-archive"
-UNITS="logs-webui.service logs-collect.service logs-collect.timer logs-retention.service logs-retention.timer"
+UNITS="logs-webui.service logs-analyze.service logs-collect.service logs-collect.timer logs-retention.service logs-retention.timer"
 KNOWN_KEYS="LOGS_SMB_SHARE LOGS_SMB_DOMAIN LOGS_SMB_RW_USER LOGS_SMB_RW_PASSWORD LOGS_SMB_RO_USER LOGS_SMB_RO_PASSWORD LOGS_RW_OWNER LOGS_RW_MOUNT LOGS_RO_MOUNT"
 
 WANT_VERSION=""  # not VERSION: /etc/os-release defines that name too
 WEBUI=1
 WEBUI_FLAG=""    # set when --no-webui is given
+ANALYZE=1
 TIMERS=1
 MOUNT=1
 UNINSTALL=0
@@ -47,7 +51,8 @@ Usage: sudo bash install.sh [options]
        sudo logs-install [options]        (installed by this script)
 
   --version vX.Y.Z    install this release instead of the latest one
-  --no-webui          do not install the web UI service
+  --no-webui          do not install the web UI service (implies --no-analyze)
+  --no-analyze        do not install logs-analyze (the Claude log review)
   --no-timers         do not install the collector and retention timers
                       (use this when the collector runs from Semaphore)
   --no-mount          do not apply the SMB mount settings
@@ -82,6 +87,7 @@ while [ $# -gt 0 ]; do
         --version) [ $# -ge 2 ] || die "--version needs a value, e.g. --version v1.0.0"; WANT_VERSION=$2; shift ;;
         --version=*) WANT_VERSION=${1#*=} ;;
         --no-webui) WEBUI=0; WEBUI_FLAG=1 ;;
+        --no-analyze) ANALYZE=0 ;;
         --no-timers) TIMERS=0 ;;
         --no-mount) MOUNT=0 ;;
         --apply) APPLY=1 ;;
@@ -99,6 +105,8 @@ if [ "$APPLY" -eq 1 ]; then
     [ -z "$WANT_VERSION" ] || die "--apply installs nothing, so --version makes no sense with it"
     [ "$MOUNT" -eq 1 ] || die "--apply and --no-mount contradict each other"
 fi
+# The review reads the archive through the web UI's read-only mount.
+[ "$WEBUI" -eq 1 ] || ANALYZE=0
 case "$WANT_VERSION" in
     "" | v[0-9]*) ;;
     *) die "--version must look like v1.2.3, got: $WANT_VERSION" ;;
@@ -398,6 +406,7 @@ uninstall() {
     done
     systemd_do daemon-reload || true
     rm -f "$BIN" && say "removed $BIN"
+    rm -f "$ANALYZE_BIN" && say "removed $ANALYZE_BIN"
     rm -rf "$SHARE_DIR" && say "removed $SHARE_DIR"
     rm -f "$SBIN_LINK" && say "removed $SBIN_LINK"
 
@@ -414,7 +423,8 @@ uninstall() {
         systemd_do daemon-reload || true
         rm -rf "$ETC_DIR" && say "removed $ETC_DIR (including install.conf and the SMB credentials files)"
         local user
-        for user in "$WEB_USER" "$COLLECT_USER"; do
+        rm -rf "$ANALYZE_STATE" && say "removed $ANALYZE_STATE (review settings and reports)"
+        for user in "$ANALYZE_USER" "$WEB_USER" "$COLLECT_USER"; do
             if id "$user" >/dev/null 2>&1; then
                 userdel "$user" >/dev/null 2>&1 || true
                 say "removed user $user"
@@ -475,6 +485,7 @@ else
 fi
 FILES="logs-bundle.tar.gz"
 [ "$WEBUI" -eq 1 ] && FILES="$FILES logs-webui-linux-$ARCH"
+[ "$ANALYZE" -eq 1 ] && FILES="$FILES logs-analyze-linux-$ARCH"
 for f in SHA256SUMS $FILES; do
     fetch "$f" || die "could not get $f from $SOURCE. Check the version and your network connection."
 done
@@ -504,6 +515,11 @@ if [ "$WEBUI" -eq 1 ]; then
     mv -f "$BIN.new" "$BIN"
     say "installed $BIN"
 fi
+if [ "$ANALYZE" -eq 1 ]; then
+    install -o root -g root -m 0755 "$WORK/logs-analyze-linux-$ARCH" "$ANALYZE_BIN.new"
+    mv -f "$ANALYZE_BIN.new" "$ANALYZE_BIN"
+    say "installed $ANALYZE_BIN"
+fi
 # logs-install: this installer, so the config can be applied later without curl.
 # The copy that belongs to the release is preferred; releases that do not
 # contain one fall back to the script that is running now (when it is a file).
@@ -526,6 +542,10 @@ step "Creating service users"
 if [ "$WEBUI" -eq 1 ] && ! id "$WEB_USER" >/dev/null 2>&1; then
     useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$WEB_USER"
     say "created user $WEB_USER (no login)"
+fi
+if [ "$ANALYZE" -eq 1 ] && ! id "$ANALYZE_USER" >/dev/null 2>&1; then
+    useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$ANALYZE_USER"
+    say "created user $ANALYZE_USER (no login)"
 fi
 if [ "$TIMERS" -eq 1 ]; then
     if ! id "$COLLECT_USER" >/dev/null 2>&1; then
@@ -552,6 +572,11 @@ place_config() { # place_config <source> <target> <group> <mode>
     fi
 }
 [ "$WEBUI" -eq 1 ] && place_config "$SHARE_DIR/config.example.env" "$ETC_DIR/webui.env" "$WEB_USER" 0640
+if [ "$ANALYZE" -eq 1 ]; then
+    place_config "$SHARE_DIR/analyze.example.env" "$ETC_DIR/analyze.env" "$ANALYZE_USER" 0640
+    # Holds the API key: root only. systemd reads it before starting the service.
+    place_config "$SHARE_DIR/analyze.secrets.example.env" "$ETC_DIR/analyze.secrets.env" root 0600
+fi
 if [ "$TIMERS" -eq 1 ]; then
     install -d -o root -g root -m 0755 "$ETC_DIR/group_vars"
     place_config "$SHARE_DIR/ansible/inventory.example.yml" "$ETC_DIR/inventory.yml" "$COLLECT_USER" 0640
@@ -583,6 +608,7 @@ step "systemd units"
 for unit in $UNITS; do
     case "$unit" in
         logs-webui.*) [ "$WEBUI" -eq 1 ] || continue ;;
+        logs-analyze.*) [ "$ANALYZE" -eq 1 ] || continue ;;
         *) [ "$TIMERS" -eq 1 ] || continue ;;
     esac
     install -o root -g root -m 0644 "$SHARE_DIR/systemd/$unit" "$UNIT_DIR/$unit"
@@ -593,6 +619,10 @@ if [ "$HAVE_SYSTEMD" -eq 1 ]; then
     if [ "$WEBUI" -eq 1 ]; then
         systemctl enable --quiet logs-webui.service
         systemctl restart logs-webui.service || warn "logs-webui did not start; see: journalctl -u logs-webui"
+    fi
+    if [ "$ANALYZE" -eq 1 ]; then
+        systemctl enable --quiet logs-analyze.service
+        systemctl restart logs-analyze.service || warn "logs-analyze did not start; see: journalctl -u logs-analyze"
     fi
     [ "$TIMERS" -eq 0 ] || systemctl enable --quiet --now logs-collect.timer logs-retention.timer
 else
@@ -609,6 +639,11 @@ state() { # state <unit>
 # The options that a later "sudo logs-install" has to repeat.
 REPEAT=""
 [ "$WEBUI" -eq 1 ] || REPEAT="$REPEAT --no-webui"
+[ "$ANALYZE" -eq 1 ] || [ "$WEBUI" -eq 0 ] || REPEAT="$REPEAT --no-analyze"
+ANALYZE_LISTEN=$(sed -n 's/^LOGS_ANALYZE_LISTEN=//p' "$ETC_DIR/analyze.env" 2>/dev/null | tail -n 1)
+ANALYZE_LISTEN=${ANALYZE_LISTEN:-127.0.0.1:8485}
+API_KEY_SET=0
+grep -Eq '^ANTHROPIC_API_KEY=.+' "$ETC_DIR/analyze.secrets.env" 2>/dev/null && API_KEY_SET=1
 [ "$TIMERS" -eq 1 ] || REPEAT="$REPEAT --no-timers"
 
 step "Summary"
@@ -620,6 +655,7 @@ fi
 say
 say "  Program files   $SHARE_DIR"
 [ "$WEBUI" -eq 1 ] && say "  Web UI binary   $BIN"
+[ "$ANALYZE" -eq 1 ] && say "  Review binary   $ANALYZE_BIN"
 say "  Configuration   $ETC_DIR"
 mount_report
 say
@@ -627,6 +663,11 @@ if [ "$WEBUI" -eq 1 ]; then
     say "  logs-webui.service      $(state logs-webui.service)"
 else
     say "  logs-webui.service      not installed (--no-webui)"
+fi
+if [ "$ANALYZE" -eq 1 ]; then
+    say "  logs-analyze.service    $(state logs-analyze.service)"
+else
+    say "  logs-analyze.service    not installed"
 fi
 if [ "$TIMERS" -eq 1 ]; then
     say "  logs-collect.timer      $(state logs-collect.timer)   (daily 02:30)"
@@ -642,6 +683,10 @@ if [ "$WEBUI" -eq 1 ]; then
     esac
     say
 fi
+if [ "$ANALYZE" -eq 1 ]; then
+    say "Open the log review:  http://$ANALYZE_LISTEN/"
+    say
+fi
 say "Next steps:"
 n=1
 if [ "$MOUNT_NOTE" = "not configured" ]; then
@@ -654,6 +699,11 @@ elif [ "$MOUNT_FAILED" -eq 1 ]; then
 fi
 if [ "$WEBUI" -eq 1 ]; then
     say "  $n. Review $ETC_DIR/webui.env, then: sudo systemctl restart logs-webui"
+    n=$((n + 1))
+fi
+if [ "$ANALYZE" -eq 1 ] && [ "$API_KEY_SET" -eq 0 ]; then
+    say "  $n. For the Claude log review: put your Anthropic API key into $ETC_DIR/analyze.secrets.env"
+    say "     (ANTHROPIC_API_KEY=...), review $ETC_DIR/analyze.env, then: sudo systemctl restart logs-analyze"
     n=$((n + 1))
 fi
 if [ "$TIMERS" -eq 1 ]; then
