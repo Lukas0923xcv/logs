@@ -5,6 +5,28 @@ All notable changes are listed here. Versions follow
 variables are listed under "Configuration" for each version, so you can
 compare your files in `/etc/logs/` after an upgrade.
 
+## [0.4.0] - 2026-12-11
+
+### Added
+
+- `logs-analyze` can open GitHub issues for open problems: one issue per
+  problem of at least a minimum severity (default `high`), a "still open"
+  comment on later days instead of a duplicate, a last comment when the
+  problem is no longer reported. Issues are never closed automatically.
+  Labels per issue, per severity and per host. The state is kept in
+  `/var/lib/logs-analyze/issues.json`; the settings page shows whether it is
+  on. A GitHub error is noted in the run history and does not fail the run.
+
+### Configuration
+
+`/etc/logs/analyze.env`: `LOGS_ANALYZE_GITHUB_REPO`,
+`LOGS_ANALYZE_GITHUB_MIN_SEVERITY`, `LOGS_ANALYZE_GITHUB_LABELS`,
+`LOGS_ANALYZE_GITHUB_SEVERITY_LABELS`, `LOGS_ANALYZE_GITHUB_HOST_LABELS`.
+`/etc/logs/analyze.secrets.env`: `LOGS_ANALYZE_GITHUB_TOKEN`. All optional;
+without repository and token nothing changes. The installer does not change
+existing files: copy the new lines from the examples in
+`/usr/local/share/logs/`.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

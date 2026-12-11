@@ -607,8 +607,41 @@ the run.
 | `LOGS_ANALYZE_BASIC_AUTH_FILE` | unset | htpasswd file with bcrypt hashes; turns on basic auth. |
 | `LOGS_ANALYZE_TRUSTED_ORIGINS` | empty | Extra origins allowed to POST, see below. |
 
-`ANTHROPIC_API_KEY` goes into `/etc/logs/analyze.secrets.env`, never into
-`analyze.env`.
+| `LOGS_ANALYZE_GITHUB_REPO` | empty | `owner/repo` for GitHub issues, see below. |
+| `LOGS_ANALYZE_GITHUB_MIN_SEVERITY` | `high` | Lowest severity that gets an issue. |
+| `LOGS_ANALYZE_GITHUB_LABELS` | empty | Labels for every new issue, comma separated. |
+| `LOGS_ANALYZE_GITHUB_SEVERITY_LABELS` | empty | `severity=label` pairs, e.g. `high=P2 High`. |
+| `LOGS_ANALYZE_GITHUB_HOST_LABELS` | empty | `host=label` pairs for the host names of the archive. |
+
+`ANTHROPIC_API_KEY` and `LOGS_ANALYZE_GITHUB_TOKEN` go into
+`/etc/logs/analyze.secrets.env`, never into `analyze.env`.
+
+### GitHub issues
+
+Optional. With `LOGS_ANALYZE_GITHUB_REPO` and `LOGS_ANALYZE_GITHUB_TOKEN`
+set, every review of a day newer than the last synced one updates the issues
+of that repository:
+
+- An open problem of at least the minimum severity that is not tracked yet
+  opens an issue: the title from the report, a body with Context (explanation,
+  hosts, times), Steps (the suggestion), the evidence lines (linked to the log
+  web UI when `LOGS_ANALYZE_WEBUI_URL` is set) and Done when, plus the labels.
+- A tracked problem that the review reports again (matched through the
+  previous report's title) gets a "still open" comment, not a second issue.
+- A tracked problem that is no longer reported gets one last comment and is
+  no longer tracked. Nothing is closed: you decide when a problem is fixed.
+- An issue someone closed gets no more comments while the problem stays
+  reported. If it disappears and comes back later, a new issue opens.
+
+The tracked issues are in `/var/lib/logs-analyze/issues.json`. Reviewing an
+older day, or the same day again, does not touch the issues. A GitHub error
+is noted in the run history and does not fail the review; the issues are
+brought up to date with the next review of a newer day.
+
+The token: a fine-grained personal access token for that one repository with
+"Issues: Read and write" only. Create the labels in the repository first.
+Issue bodies contain log lines:
+use a private repository, and keep "Mask secrets" on.
 
 ### Two UIs behind one tunnel or proxy
 

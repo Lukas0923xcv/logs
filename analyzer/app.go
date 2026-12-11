@@ -114,6 +114,18 @@ func (a *app) execute(ctx context.Context, r *activeRun, s Settings) {
 		} else {
 			run.Status, run.Issues = rep.Status, len(rep.Issues)
 			run.Message = fmt.Sprintf("%d open issue(s)", len(rep.Issues))
+			// Not tied to the run's context: stopping a run after its
+			// report is saved must not leave the issues half synced.
+			ghCtx, ghCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			note, gerr := a.syncIssues(ghCtx, rep)
+			ghCancel()
+			if gerr != nil {
+				note += "; error: " + gerr.Error()
+				log.Printf("GitHub issues for %s: %v", rep.Day, gerr)
+			}
+			if note != "" {
+				run.Message += "; " + note
+			}
 		}
 	}
 	log.Printf("review of %s: %s, %s, %.2f USD", run.Day, run.Status, run.Message, run.CostUSD)
