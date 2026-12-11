@@ -31,6 +31,12 @@
     <label class="check"><input type="checkbox" name="redact"{{if $s.Redact}} checked{{end}}> Mask passwords, tokens, keys and similar values before log lines are sent</label>
     <p class="muted small">The cost is estimated from the token counts and list prices. When the limit is reached, Claude is asked to submit what it has; the report is then marked incomplete. Log lines Claude reads are sent to Anthropic's API.</p>
   </section>
+  <section class="card">
+    <h2>GitHub issues</h2>
+    {{with $d.GitHub}}{{if .Enabled}}<p>On: problems of severity <strong>{{.MinSeverity}}</strong> or higher become issues in <strong>{{.Repo}}</strong>{{if .Labels}} with the labels {{.Labels}}{{end}}. {{.Tracked}} issue(s) tracked{{if .LastDay}}, last synced day {{.LastDay}}{{end}}.</p>
+    {{else}}<p>Off.{{if .Repo}} LOGS_ANALYZE_GITHUB_REPO is set, but LOGS_ANALYZE_GITHUB_TOKEN is empty.{{end}}</p>{{end}}{{end}}
+    <p class="muted small">Set in /etc/logs/analyze.env and /etc/logs/analyze.secrets.env, then restart logs-analyze. A problem that stays open gets a comment on the next days, one that is no longer reported gets a last comment. Issues are never closed automatically.</p>
+  </section>
   <p><button type="submit" class="primary">Save</button></p>
 </form>
 {{template "foot" .}}{{end}}

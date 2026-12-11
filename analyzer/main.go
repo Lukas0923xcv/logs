@@ -33,6 +33,7 @@ type config struct {
 	WebUIURL       string // base URL of logs-webui, for links to the log files
 	TrustedOrigins []string
 	APIKeySet      bool
+	GitHub         githubConfig
 }
 
 func envStr(key, def string) string {
@@ -59,6 +60,11 @@ func loadConfig() (config, error) {
 		cfg.TrustedOrigins = append(cfg.TrustedOrigins, o)
 	}
 	cfg.APIKeySet = strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY")) != ""
+	gh, err := loadGitHubConfig()
+	if err != nil {
+		return cfg, err
+	}
+	cfg.GitHub = gh
 	return cfg, nil
 }
 
@@ -114,8 +120,14 @@ func main() {
 	if !cfg.APIKeySet {
 		keyNote = "no ANTHROPIC_API_KEY: reviews cannot run"
 	}
-	log.Printf("logs-analyze %s listening on http://%s%s/ (data: %s, state: %s, %s)",
-		version, cfg.Listen, cfg.BasePath, cfg.DataDir, cfg.StateDir, keyNote)
+	ghNote := "GitHub issues off"
+	if cfg.GitHub.enabled() {
+		ghNote = fmt.Sprintf("GitHub issues in %s from severity %s", cfg.GitHub.Repo, cfg.GitHub.MinSeverity)
+	} else if cfg.GitHub.Repo != "" {
+		ghNote = "GitHub issues off: LOGS_ANALYZE_GITHUB_REPO is set but LOGS_ANALYZE_GITHUB_TOKEN is empty"
+	}
+	log.Printf("logs-analyze %s listening on http://%s%s/ (data: %s, state: %s, %s, %s)",
+		version, cfg.Listen, cfg.BasePath, cfg.DataDir, cfg.StateDir, keyNote, ghNote)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("server: %v", err)
 	}

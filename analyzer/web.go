@@ -243,6 +243,7 @@ func (a *app) renderSettings(w http.ResponseWriter, status int, s Settings, errM
 	tz, _ := time.Now().Zone()
 	a.render(w, status, "settings", "Settings", "settings", 0, map[string]any{
 		"S": s, "Models": models, "Efforts": efforts, "Error": errMsg, "Saved": saved, "TZ": tz, "APIKeySet": a.cfg.APIKeySet,
+		"GitHub": githubView{Enabled: a.cfg.GitHub.enabled(), Repo: a.cfg.GitHub.Repo, MinSeverity: a.cfg.GitHub.MinSeverity, Labels: strings.Join(a.cfg.GitHub.Labels, ", "), Tracked: len(a.st.issueState().Tracked), LastDay: a.st.issueState().LastDay},
 	})
 }
 
@@ -362,4 +363,15 @@ func groupDigits(n int64) string {
 		return "-" + b.String()
 	}
 	return b.String()
+}
+
+// githubView is what the settings page shows about the GitHub issues; the
+// token never leaves the process.
+type githubView struct {
+	Enabled     bool
+	Repo        string
+	MinSeverity string
+	Labels      string
+	Tracked     int
+	LastDay     string
 }
